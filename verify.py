@@ -18,6 +18,20 @@ with sync_playwright() as pw:
     p = browser.new_page(viewport={"width": 1440, "height": 960}, accept_downloads=True)
     p.set_default_timeout(3000)
     p.on("pageerror", lambda err: errors.append(str(err)))
+    # 用确定的识别结果测试异步回填，测试时不调用浏览器在线服务。
+    p.add_init_script("""window.SpeechRecognition=class {
+      start(){
+        window.engine=this;
+        this.onresult({results:[[{transcript:'装配'}]]});
+      }
+      stop(){
+        setTimeout(()=>{
+          this.onresult({results:[[{transcript:'装配二区'}],[{transcript:window.phrase||'输送线卡料'}]]});
+          this.onend();
+        },100);
+      }
+      abort(){this.onend()}
+    }""")
     p.goto((root/"index.html").as_uri())
 
     def click(key):
@@ -69,11 +83,33 @@ with sync_playwright() as pw:
     click("stopAudio")
     p.wait_for_function("document.querySelector('audio')?.readyState>=1")
     assert value("testStream.getTracks().every(t=>t.readyState==='ended')")
+    assert p.input_value("#text")==value("form.speech.transcript")=="装配二区输送线卡料"
+    assert value("engine.lang==='zh-CN' && engine.continuous")
     original=value("audioUrl")
     click("record")
     p.wait_for_selector("#elapsed")
     click("discardAudio")
     assert original==value("audioUrl")
+    assert p.input_value("#text")=="装配二区输送线卡料"
+    for prefix in ["","现场补充"]:
+        if prefix:
+            p.fill("#text",prefix)
+        click("record")
+        p.wait_for_selector("#elapsed")
+        p.wait_for_timeout(350)
+        value("window.phrase='通道堵塞'")
+        click("stopAudio")
+        p.wait_for_selector("audio:visible")
+        assert p.input_value("#text")==((prefix+"\n") if prefix else "")+"装配二区通道堵塞"
+    click("record")
+    p.wait_for_selector("#elapsed")
+    p.wait_for_timeout(350)
+    value("() => {engine.onresult({results:[]});engine.onerror({error:'network'});engine.onend()}")
+    click("stopAudio")
+    p.wait_for_selector("audio:visible")
+    assert "连接失败" in p.inner_text("#recordDetails")
+    assert p.input_value("#text")=="现场补充\n装配二区通道堵塞"
+    p.fill("#text","")
     click("removeSound")
     value("""() => {
       window.getMic = navigator.mediaDevices.getUserMedia
@@ -95,10 +131,53 @@ with sync_playwright() as pw:
         assert value("form.image.filename") == sorted((root/"现场测试图片").glob("*.png"))[i].name
     click("removeImage")
     print("PASS 10 test images and 5 simulated labels")
+    # 生成超过 10 MB 的测试图，四角留标记，验证压缩没有裁剪。
+    value("""async () => {
+      const c=document.createElement('canvas');
+      c.width=3200;c.height=1600;
+      const ctx=c.getContext('2d'),pixels=ctx.createImageData(c.width,c.height);
+      for(let i=0;i<pixels.data.length;i+=4){
+        for(let j=0;j<3;j++)pixels.data[i+j]=Math.random()*256;
+        pixels.data[i+3]=255;
+      }
+      ctx.putImageData(pixels,0,0);
+      ctx.fillStyle='red';
+      for(const x of [0,3120])for(const y of [0,1520])ctx.fillRect(x,y,80,80);
+      const file=await new Promise(resolve=>c.toBlob(resolve));
+      if(file.size<=10485760)throw Error('fixture too small');
+      const dt=new DataTransfer();
+      dt.items.add(new File([file],'大图.png',{type:'image/png'}));
+      $('photo').files=dt.files;
+      $('photo').dispatchEvent(new Event('change'));
+    }""")
+    p.wait_for_function("!busy",timeout=30000)
+    assert value("form.image.src.startsWith('data:image/webp;') && form.image.src.length<10485760")
+    click("inspectPhoto:original")
+    p.wait_for_function("document.querySelector('.photoZoom img').naturalWidth===3200")
+    click("close")
+    click("inspectPhoto")
+    click("zoomPhoto")
+    assert value("""async () => {
+      const img=document.querySelector('.photoZoom.actual img');
+      await img.decode();
+      const w=img.naturalWidth,h=img.naturalHeight;
+      if(w!==h*2||w<1440||img.width!==w)return false;
+      const ctx=document.createElement('canvas').getContext('2d');
+      for(const x of [5,w-5])for(const y of [5,h-5]){
+        ctx.drawImage(img,x,y,1,1,0,0,1,1);
+        const [r,g,b]=ctx.getImageData(0,0,1,1).data;
+        if(r<220||g>40||b>40)return false;
+      }
+      return true;
+    }""")
+    click("close")
+    click("removeImage")
+    print("PASS large image compression, aspect ratio, corners and original preview")
     click("sample")
     pic=base64.b64decode(value("form.image.src.split(',')[1]"))
     p.set_input_files("#photo",{"name":"装配线卡料.png","mimeType":"image/png","buffer":pic})
     p.wait_for_function("form.image.filename==='装配线卡料.png'")
+    assert base64.b64decode(value("form.image.src.split(',')[1]"))==pic
     assert value("form.image.confidence")==78
     p.fill("#text","装配二区输送线A卡料，后续工位暂时无法供料，请联系班组长。")
     p.locator("#score").press("End")

@@ -17,13 +17,14 @@ function reportPage(){
 }
 function entry(){
  const d=form;
- return `<div class="grid2 reportGrid"><div class="stack">${panel('基本信息',`<div class="pad grid2">${field('上报人代号 *',input('reporter',d.reporter))}${field('发生时间',input('time',d.time,'','datetime-local'))}${field('发生区域',input('location',d.location,'可从描述提取或手动输入').replace('<input','<input list="zones"')+'<datalist id="zones">'+opts(Object.keys(zones))+'</datalist>')}${field('备注',input('note',d.note,'选填'))}</div>`)}
+ return `<div class="grid2 reportGrid"><div class="stack">${panel('基本信息',`<div class="pad grid2">${field('上报人代号 *',input('reporter',d.reporter))}${field('发生时间',`<span class="eventTime">${input('time',d.time,'','datetime-local')}<span aria-hidden="true"></span></span>`)}${field('发生区域',input('location',d.location,'可从描述提取或手动输入').replace('<input','<input list="zones"')+'<datalist id="zones">'+opts(Object.keys(zones))+'</datalist>')}${field('备注',input('note',d.note,'选填'))}</div>`)}
  ${panel('现场描述',`<div class="stack pad"><div><div class="actions" id="recordArea">${recordingControls()}</div><div id="recordError" class="red" role="alert"></div></div><div id="recordDetails" ${capture?'hidden':''}><div class="stack">
- ${d.speech?`<div class="hint">${esc(d.speech.filename)} · ${d.speech.mode}${audioUrl?`<audio controls src="${audioUrl}"></audio>请回放后手工转写，音频仅在本页保留。`:' · 仅演示转写结果，无原始音频'}</div>${field('原始转写',area('transcript',d.speech.transcript,'请记录原话，包含位置和异常现象',2))}<div>${btn('复制到确认文本','copyTranscript')}</div>`:'<small>点击开始，再次点击停止，最长 3 分钟。录音仅在本页回放，请手工转写或直接填写文字。</small>'}</div></div>
+ ${d.speech?`<div class="hint">${esc(d.speech.filename)} · ${d.speech.mode}${audioUrl?`<audio controls src="${audioUrl}"></audio>${d.speech.notice?esc(d.speech.notice)+'，请回放核对并补充最终确认文本。':d.speech.automatic?'已填入最终确认文本，请核对。':'请回放后手工转写。'}`:' · 仅演示转写结果，无原始音频'}</div>${d.speech.automatic?`<details><summary>查看原始转写</summary><p>${esc(d.speech.transcript)}</p></details>`:`${field('原始转写',area('transcript',d.speech.transcript,'请记录原话，包含位置和异常现象',2))}<div>${btn('复制到确认文本','copyTranscript')}</div>`}`:'<small>点击开始，再次点击停止，最长 3 分钟。录音文件仅在本页回放。</small>'}</div></div>
  ${field('最终确认文本 *',area('text',d.text,'例如，装配二区输送线A卡料，后续工位暂时无法供料。',4))}</div>`)}</div>
  ${panel('现场图片',`<div class="pad stack"><div class="line"><small>按文件名模拟分类，不分析画面。</small>${btn('选用测试图','gallery','image','link')}</div>
- <label class="drop">${d.image?`<img src="${d.image.src}" alt="现场图片预览">点击更换图片`:`${icon('image',38)}<b>点击上传现场图片</b><small>JPG、PNG、WebP · 10 MB 以内</small>`}<input type="file" id="photo" hidden accept="image/jpeg,image/png,image/webp"></label>
- ${d.image?`<div class="line"><small>${esc(d.image.filename)} · ${d.image.info}</small>${btn('移除','removeImage','','link')}</div>`:'<p class="muted">未上传图片，可仅凭文字继续。</p>'}
+ <label class="drop">${d.image?`<img src="${d.image.src}" alt="现场图片预览">点击更换图片`:`${icon('image',38)}<b>点击上传现场图片</b><small>JPG、PNG、WebP · 大图自动等比压缩，不裁剪</small>`}<small id="photoStatus" role="status">${busy?'正在处理图片…':''}</small><input type="file" id="photo" ${busy?'disabled':''} hidden accept="image/jpeg,image/png,image/webp"></label>
+ ${d.image?`<div class="line"><small>${esc(d.image.filename)} · ${esc(d.image.info)}</small>${btn('移除','removeImage','','link')}</div>
+ <div class="actions">${btn('放大查看存档图','inspectPhoto','image','link')}${originalPhotos.has(d.image)?btn('查看原图','inspectPhoto:original','','link')+'<small>仅保存压缩图，请保留原文件。</small>':''}</div>`:'<p class="muted">未上传图片，可仅凭文字继续。</p>'}
  <label class="line">复核阈值 <input type="range" id="score" min="30" max="90" value="${d.threshold}"><strong id="scoreVal">${d.threshold}%</strong></label>
  <div id="vision">${vision()}</div></div>`,'<span class="tag p1">模拟识别</span>')}</div>`;
 }
@@ -68,6 +69,13 @@ function syncForm(){
 function bindForm(){
  const audio=document.querySelector('audio');
  if(audio)audio.onerror=()=>toast('无法播放此音频，请换用受支持的格式或移除录音后输入文字');
+ const time=document.querySelector('.eventTime #time');
+ if(time){
+  // 保留原生日期选择器和表单值，仅在非编辑状态统一显示格式。
+  const showTime=()=>{time.nextElementSibling.textContent=time.value.replaceAll('-','/').replace('T',' ')||'年/月/日 时 : 分'};
+  time.oninput=time.onblur=showTime;
+  showTime();
+ }
  if($('score')){
   $('score').oninput=e=>{
    syncForm();const t=form.threshold=+e.target.value;$('scoreVal').textContent=t+'%';
@@ -90,7 +98,7 @@ function forward(){
  syncForm();const d=form;
  if(d.step===0){
    if(!d.reporter)return problem('reporter','请填写上报人代号');
-   if(d.speech&&!d.speech.transcript)return problem('transcript','请手工转写或移除录音输入');
+   if(d.speech&&!d.speech.transcript&&!d.speech.notice)return problem('transcript','请手工转写或移除录音输入');
    if(!d.text)return problem('text','请填写包含位置和异常现象的描述');
    d.original=d.speech?.transcript||d.text;
    if(d.speech)d.speech.edited=d.original!==d.text;
@@ -175,18 +183,89 @@ function sampleImage(){
  ctx.fillStyle='#314357';ctx.font='bold 22px sans-serif';ctx.fillText('装配二区   /   输送线 A     ·     模拟现场',22,50);
  return {src:c.toDataURL('image/png'),info:'640 × 320 · PNG',filename:'输送线卡料.png',...predict('卡料',form.threshold)};
 }
+// 原文件只跟随当前草稿，不写入记录或备份。
+const originalPhotos=new WeakMap();
+actions.inspectPhoto=source=>{
+ const image=form.image;
+ const file=source==='original'&&originalPhotos.get(image);
+ const url=file?URL.createObjectURL(file):image.src;
+ modal(file?'现场原图':'存档图片','<div class="photoZoom"><img alt="现场图片"></div>',btn('按实际像素查看','zoomPhoto'),true);
+ const dialog=$('dialog');
+ dialog.querySelector('.photoZoom img').src=url;
+ if(file)dialog.addEventListener('close',()=>URL.revokeObjectURL(url),{once:true});
+};
+actions.zoomPhoto=()=>{
+ const zoom=$('dialog').querySelector('.photoZoom').classList.toggle('actual');
+ $('dialog').querySelector('[data-go="zoomPhoto"]').textContent=zoom?'适应窗口':'按实际像素查看';
+};
+function photoData(blob){
+ return new Promise((resolve,reject)=>{
+  const reader=new FileReader();
+  reader.onload=()=>resolve(reader.result);
+  reader.onerror=()=>reject(reader.error);
+  reader.readAsDataURL(blob);
+ });
+}
+function encodePhoto(canvas,type,quality){
+ return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('编码失败')),type,quality));
+}
+async function compressPhoto(file,bitmap){
+ const {width,height}=bitmap;
+ const longest=Math.max(width,height);
+ const target=384*1024;
+ const original={blob:file,width,height};
+ if(file.size<=target)return original;
+ const canvas=document.createElement('canvas');
+ const ctx=canvas.getContext('2d');
+ // 先保留分辨率，再逐步降低尺寸。每次都从原图绘制，避免反复转码。
+ const first=Math.min(longest,2880);
+ const minimum=Math.min(longest,1440);
+ let best=original;
+ for(let edge=first;;edge=Math.max(minimum,Math.round(edge*.8))){
+  canvas.width=Math.max(1,Math.round(width*edge/longest));
+  canvas.height=Math.max(1,Math.round(height*edge/longest));
+  ctx.imageSmoothingEnabled=true;
+  ctx.imageSmoothingQuality='high';
+  ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+  // 截图和标注优先尝试无损编码。WebP 保留透明背景。
+  const formats=file.type==='image/png'&&edge===first?[['image/png']]:[];
+  formats.push(['image/webp',.94],['image/webp',.86]);
+  for(const [type,quality] of formats){
+   const blob=await encodePhoto(canvas,type,quality);
+   if(blob.size<best.blob.size)best={blob,width:canvas.width,height:canvas.height};
+   if(best.blob.size<=target)return best;
+  }
+  if(edge===minimum)return best;
+ }
+}
 async function uploadPicture(e){
- const file=e.target.files[0];if(!file)return;
- if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>10485760)return toast('请选择 10 MB 以内的 JPG、PNG 或 WebP');
- const d=form;busy=true;
+ const file=e.target.files[0];if(!file||busy)return;
+ e.target.value='';
+ if(!['image/png','image/jpeg','image/webp'].includes(file.type))return toast('请选择 JPG、PNG 或 WebP');
+ const d=form,previous=d.image;
+ busy=true;
+ e.target.disabled=true;
+ $('photoStatus').textContent='正在处理图片…';
+ let bitmap;
  try{
-  const bitmap=await createImageBitmap(file),scale=Math.min(1,760/Math.max(bitmap.width,bitmap.height));
-  const c=document.createElement('canvas');c.width=Math.max(1,bitmap.width*scale);c.height=Math.max(1,bitmap.height*scale);
-  c.getContext('2d').drawImage(bitmap,0,0,c.width,c.height);
-  if(d!==form||view!=='report')return;syncForm();
-  d.image={src:c.toDataURL('image/jpeg',.76),info:bitmap.width+' × '+bitmap.height+' · '+Math.ceil(file.size/1024)+' KB',filename:file.name,...predict(file.name,d.threshold)};
-  bitmap.close();render();
- }catch{toast('图片读取失败，请检查格式或重新选择')}finally{busy=false}
+  bitmap=await createImageBitmap(file,{imageOrientation:'from-image'});
+  const result=await compressPhoto(file,bitmap);
+  const src=await photoData(result.blob);
+  if(d!==form||d.image!==previous||view!=='report')return;
+  syncForm();
+  const describe=(w,h,bytes)=>w+' × '+h+' · '+Math.ceil(bytes/1024)+' KB';
+  const changed=result.blob!==file;
+  const info=describe(bitmap.width,bitmap.height,file.size)+(changed?' → '+describe(result.width,result.height,result.blob.size):' · 保留原图');
+  d.image={src,info,filename:file.name,...predict(file.name,d.threshold)};
+  if(changed)originalPhotos.set(d.image,file);
+  render();
+ }catch{toast('图片处理失败，请检查格式或可用内存后重试')}
+ finally{
+  bitmap?.close();
+  busy=false;
+  if($('photo'))$('photo').disabled=false;
+  if($('photoStatus'))$('photoStatus').textContent='';
+ }
 }
 function uploadSound(e){
  const file=e.target.files[0];if(!file)return;

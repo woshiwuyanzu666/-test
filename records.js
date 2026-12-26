@@ -58,7 +58,7 @@ function detail(id){
  const v=r.image,s=r.speech,t=r.route;
  const diff=Object.entries({...keys,category:'异常类别',priority:'优先级'}).map(([k,l])=>`<p>${l}　${r.raw[k]!==r.f[k]?esc(r.raw[k]||'待补充')+' → ':''}${esc(r.f[k]||'待补充')}</p>`).join('');
  const body=`<div class="stack">${summaryBox(r)}<small>${esc(r.created)}　${r.sample?'预置演示记录':'本地上报'}　${esc(r.note)}</small>
- ${detailsBlock('输入来源与人工修正',`${v?`${v.src?'<img class="preview" src="'+esc(v.src)+'" alt="存档缩略图">':''}<p>${esc(v.filename)}　${esc(v.info)}　模拟识别 · 阈值 ${v.threshold}%</p><p>${esc(v.candidates.map(k=>k.label+' '+k.score+'%').join(' / '))}　人工判定　${esc(v.correction||'保留预测')}</p>`:'无图片'}
+ ${detailsBlock('输入来源与人工修正',`${v?`${v.src?'<details class="archivePhoto"><summary><img class="preview" src="'+esc(v.src)+'" alt="存档图片"><br>查看图片细节</summary><div class="photoZoom actual"><img src="'+esc(v.src)+'" alt="实际像素"></div></details>':''}<p>${esc(v.filename)}　${esc(v.info)}　模拟识别 · 阈值 ${v.threshold}%</p><p>${esc(v.candidates.map(k=>k.label+' '+k.score+'%').join(' / '))}　人工判定　${esc(v.correction||'保留预测')}</p>`:'无图片'}
  <p>${s?esc(s.filename)+' · '+esc(s.mode)+' · '+(s.edited?'已修改':'未修改')+'<br>原始转写　'+esc(s.transcript):'文字输入'}</p><p>确认文本　${esc(r.text)}</p>${diff}<p>分级理由　${esc(r.f.reason)}</p>`)}
  ${detailsBlock('知识依据与确认版本 · 模板模式',references(r.refs)+Object.entries(drafts).map(([k,l])=>'<h3>'+l+'</h3><pre>'+esc(r.final[k])+'</pre>'+(r.final[k]!==r.draft[k]?detailsBlock('原始草稿','<pre>'+esc(r.draft[k])+'</pre>'):'')).join('')+'<small>'+safety+'</small>')}
  ${detailsBlock('建议路线 · '+esc(t.status),`${esc(point(t.start))} → ${esc(point(t.end))}　${t.steps==null?'不可达，通道受阻':t.steps+' 步 / 约 '+t.distance+' 米'}<p>${esc(t.nodes.join(' → '))}</p><small>障碍　${esc(t.blocks.join('、'))}　${esc(t.version)}　仅供教学</small>`)}
@@ -106,7 +106,7 @@ async function restoreBackup(e){
   const ids=new Set(db.rows.map(r=>r.id)),rows=[];
   for(const r of data.rows){
    if(!/^INC-\d{8}-[A-Z0-9]{3,8}$/.test(r.id)||typeof r.id!=='string'||!states.includes(r.status)||!categories.includes(r.f.category)||!priorities.includes(r.f.priority)||!Array.isArray(r.log)||!r.log.every(x=>typeof x.at==='string')||!Array.isArray(r.refs)||!r.refs.every(x=>typeof x.id==='string')||typeof r.f.location!=='string'||typeof r.f.symptom!=='string'||typeof r.created!=='string'||!Array.isArray(r.route.nodes)||!Array.isArray(r.route.blocks)||![r.route.steps,r.route.distance].every(n=>n===null||Number.isFinite(n)))throw Error();
-   if(r.image&&(!Number.isFinite(r.image.threshold)||!Array.isArray(r.image.candidates)||!r.image.candidates.every(x=>typeof x.label==='string')||r.image.src&&!demoPhotos.some(name=>demoPath(name)===r.image.src)&&!/^data:image\/(jpeg|png);base64,/.test(r.image.src)))throw Error();
+   if(r.image&&(!Number.isFinite(r.image.threshold)||!Array.isArray(r.image.candidates)||!r.image.candidates.every(x=>typeof x.label==='string')||r.image.src&&!demoPhotos.some(name=>demoPath(name)===r.image.src)&&!/^data:image\/(jpeg|png|webp);base64,/.test(r.image.src)))throw Error();
    csvRow(r);if(!ids.has(r.id)){rows.push(r);ids.add(r.id)}
   }
   if(!rows.length)return toast('记录已经存在，没有新增数据');
